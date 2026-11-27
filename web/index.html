@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign In — RollCall</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="auth-page">
+    <aside class="auth-brand">
+      <div class="brand-mark">
+        <svg viewBox="0 0 32 32" fill="none">
+          <rect width="32" height="32" rx="7" fill="#1D4ED8"/>
+          <path d="M9.5 16.5L13.8 20.8L22.5 11.5" stroke="#FFFFFF" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span>RollCall</span>
+      </div>
+      <div class="auth-brand-copy">
+        <h1>Academic attendance, recorded with precision.</h1>
+        <p>Manage daily class registers, track course-wise participation, identify low-attendance students early, and export verified institutional reports.</p>
+      </div>
+      <div class="auth-brand-meta">
+        <span>NIET Greater Noida</span>
+        <span>Department of Computer Science</span>
+      </div>
+    </aside>
+
+    <main class="auth-form-wrap">
+      <div class="auth-card">
+        <h2>Sign in to RollCall</h2>
+        <p class="subtitle">Enter your faculty or administrator credentials to continue.</p>
+
+        <div id="login-error" class="alert-error" style="display:none;"></div>
+
+        <form id="login-form">
+          <div class="field">
+            <label for="username">Username</label>
+            <input class="input" id="username" name="username" type="text" autocomplete="username" placeholder="e.g. faculty" required>
+          </div>
+          <div class="field">
+            <label for="password">Password</label>
+            <input class="input" id="password" name="password" type="password" autocomplete="current-password" placeholder="Enter password" required>
+          </div>
+          <button id="login-submit" class="btn btn-primary" type="submit" style="width:100%;">Sign In</button>
+        </form>
+
+        <div class="quick-accounts">
+          <p>Quick access accounts:</p>
+          <div class="quick-grid">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="fillLogin('faculty','faculty123')">Faculty Account</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="fillLogin('admin','admin123')">Admin Account</button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="/app.js"></script>
+  <script>
+    if (RollCall.getToken()) {
+      window.location.href = '/dashboard.html';
+    }
+
+    function fillLogin(u, p) {
+      document.getElementById('username').value = u;
+      document.getElementById('password').value = p;
+      document.getElementById('login-form').requestSubmit();
+    }
+
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('login-error');
+      const btn = document.getElementById('login-submit');
+      errEl.style.display = 'none';
+      btn.disabled = true;
+      btn.textContent = 'Signing in...';
+
+      try {
+        const data = await RollCall.api('/api/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({
+            username: document.getElementById('username').value,
+            password: document.getElementById('password').value
+          })
+        });
+        RollCall.setSession(data);
+        window.location.href = '/dashboard.html';
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.style.display = 'block';
+        btn.disabled = false;
+        btn.textContent = 'Sign In';
+      }
+    });
+  </script>
+</body>
+</html>

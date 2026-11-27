@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>System Operations — RollCall</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside id="app-sidebar" class="sidebar"></aside>
+    <div class="main-area">
+      <header id="app-topbar" class="topbar"></header>
+      <main class="page-content">
+        <div class="page-header">
+          <div>
+            <h1>System Operations</h1>
+            <p>Live Java runtime threads, TCP socket listener, and snapshot persistence.</p>
+          </div>
+          <div style="display:flex;gap:10px;">
+            <button type="button" class="btn btn-secondary" onclick="triggerRestore()">Restore Snapshot</button>
+            <button type="button" class="btn btn-primary" onclick="triggerBackup()">Create Backup</button>
+          </div>
+        </div>
+
+        <section class="metrics-grid">
+          <div class="metric-box">
+            <div class="metric-label">TCP Sync Server</div>
+            <div class="metric-value" id="sys-tcp">—</div>
+            <div class="metric-sub" id="sys-tcp-port">Socket listener</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Binary Snapshot</div>
+            <div class="metric-value" id="sys-backup-size">—</div>
+            <div class="metric-sub" id="sys-backup-cycles">0 auto-cycles</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Sorted Index Size</div>
+            <div class="metric-value" id="sys-rolls">—</div>
+            <div class="metric-sub">TreeSet roll index</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Monitored Alerts</div>
+            <div class="metric-value" id="sys-alerts">—</div>
+            <div class="metric-sub">Background threshold check</div>
+          </div>
+        </section>
+
+        <div class="grid-2">
+          <section class="panel">
+            <div class="panel-head">
+              <h2>Active JVM Threads</h2>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="loadSystem()">Refresh</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Thread Name</th>
+                    <th>State</th>
+                    <th>Priority</th>
+                    <th>Type</th>
+                  </tr>
+                </thead>
+                <tbody id="threads-tbody"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h2>Audit &amp; Event Log</h2>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Actor</th>
+                    <th>Details</th>
+                  </tr>
+                </thead>
+                <tbody id="logs-tbody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+  <script>
+    const user = RollCall.requireAuth('system', 'System Operations');
+    if (user) {
+      loadSystem();
+    }
+
+    async function loadSystem() {
+      try {
+        const s = await RollCall.api('/api/system/status');
+        document.getElementById('sys-tcp').textContent = s.tcpSyncRunning ? 'Online' : 'Standby';
+        document.getElementById('sys-tcp-port').textContent = `Port ${s.tcpSyncPort}`;
+        document.getElementById('sys-backup-size').textContent = s.hasBackup ? `${Math.round(s.backupSizeBytes / 1024 * 10) / 10} KB` : 'None';
+        document.getElementById('sys-backup-cycles').textContent = `${s.autoBackupCount} background cycles`;
+        document.getElementById('sys-rolls').textContent = s.sortedRollCount;
+        document.getElementById('sys-alerts').textContent = s.lastAlertCount;
+
+        document.getElementById('threads-tbody').innerHTML = (s.threads || []).map(t => `
+          <tr>
+            <td style="font-weight:600;">${RollCall.escapeHtml(t.name)}</td>
+            <td><span class="status-pill ${t.alive ? 'status-good' : 'status-low'}">${RollCall.escapeHtml(t.state)}</span></td>
+            <td>${t.priority}</td>
+            <td>${t.daemon ? 'Daemon' : 'User'}</td>
+          </tr>
+        `).join('');
+
+        document.getElementById('logs-tbody').innerHTML = (s.logs || []).map(l => `
+          <tr>
+            <td style="font-size:12px;color:var(--ink-muted);white-space:nowrap;">${RollCall.escapeHtml(l.timestamp.split(' ')[1] || l.timestamp)}</td>
+            <td style="font-weight:500;">${RollCall.escapeHtml(l.actor)}</td>
+            <td>${RollCall.escapeHtml(l.details)}</td>
+          </tr>
+        `).join('');
+      } catch (err) {
+        RollCall.toast(err.message);
+      }
+    }
+
+    async function triggerBackup() {
+      try {
+        await RollCall.api('/api/system/backup', { method: 'POST' });
+        RollCall.toast('Binary snapshot and CSV backup saved');
+        loadSystem();
+      } catch (err) {
+        RollCall.toast(err.message);
+      }
+    }
+
+    async function triggerRestore() {
+      try {
+        await RollCall.api('/api/system/restore', { method: 'POST' });
+        RollCall.toast('Restored state from binary snapshot');
+        loadSystem();
+      } catch (err) {
+        RollCall.toast(err.message);
+      }
+    }
+  </script>
+</body>
+</html>

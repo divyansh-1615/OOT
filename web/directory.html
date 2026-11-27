@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Students &amp; Courses — RollCall</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside id="app-sidebar" class="sidebar"></aside>
+    <div class="main-area">
+      <header id="app-topbar" class="topbar"></header>
+      <main class="page-content">
+        <div class="page-header">
+          <div>
+            <h1>Academic Directory</h1>
+            <p>Manage enrolled students and active courses across departments.</p>
+          </div>
+        </div>
+
+        <div class="tabs-bar">
+          <button type="button" class="tab-btn active" id="tab-students" onclick="switchTab('students')">Students</button>
+          <button type="button" class="tab-btn" id="tab-courses" onclick="switchTab('courses')">Courses</button>
+        </div>
+
+        <div id="panel-students">
+          <section class="panel">
+            <div class="panel-head">
+              <h2>Enroll New Student</h2>
+            </div>
+            <div class="panel-body">
+              <form id="add-student-form">
+                <div class="form-row">
+                  <div class="field">
+                    <label for="s-roll">Roll Number</label>
+                    <input class="input" id="s-roll" placeholder="e.g. 24CSE011" required>
+                  </div>
+                  <div class="field">
+                    <label for="s-name">Full Name</label>
+                    <input class="input" id="s-name" placeholder="e.g. Rohan Sharma" required>
+                  </div>
+                  <div class="field">
+                    <label for="s-email">Email</label>
+                    <input class="input" id="s-email" type="email" placeholder="rohan@niet.edu">
+                  </div>
+                  <div class="field">
+                    <label for="s-dept">Department</label>
+                    <input class="input" id="s-dept" value="CSE" required>
+                  </div>
+                  <div class="field">
+                    <label for="s-sem">Semester</label>
+                    <input class="input" id="s-sem" type="number" min="1" max="8" value="3" required>
+                  </div>
+                  <div class="field">
+                    <label for="s-sec">Section</label>
+                    <input class="input" id="s-sec" value="A" maxlength="2" required>
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-primary">Add Student</button>
+              </form>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h2>Enrolled Students</h2>
+              <input id="student-search" class="input" style="max-width:260px;height:34px;" placeholder="Search by roll, name, dept...">
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Roll No</th>
+                    <th>Name</th>
+                    <th>Email</th>
+                    <th>Department</th>
+                    <th>Semester</th>
+                    <th>Attendance</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="students-tbody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <div id="panel-courses" style="display:none;">
+          <section class="panel">
+            <div class="panel-head">
+              <h2>Create Course</h2>
+            </div>
+            <div class="panel-body">
+              <form id="add-course-form">
+                <div class="form-row">
+                  <div class="field">
+                    <label for="c-code">Course Code</label>
+                    <input class="input" id="c-code" placeholder="e.g. BCSE305" required>
+                  </div>
+                  <div class="field">
+                    <label for="c-name">Course Title</label>
+                    <input class="input" id="c-name" placeholder="e.g. Operating Systems" required>
+                  </div>
+                  <div class="field">
+                    <label for="c-dept">Department</label>
+                    <input class="input" id="c-dept" value="CSE" required>
+                  </div>
+                  <div class="field">
+                    <label for="c-sem">Semester</label>
+                    <input class="input" id="c-sem" type="number" min="1" max="8" value="3" required>
+                  </div>
+                  <div class="field">
+                    <label for="c-faculty">Faculty Name</label>
+                    <input class="input" id="c-faculty" placeholder="Prof. Neha Sharma" required>
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-primary">Add Course</button>
+              </form>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h2>Active Courses</h2>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Title</th>
+                    <th>Department</th>
+                    <th>Semester</th>
+                    <th>Faculty</th>
+                    <th>Sessions</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="courses-tbody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+  <script>
+    const user = RollCall.requireAuth('directory', 'Students & Courses');
+    if (user) {
+      loadStudents();
+      loadCourses();
+    }
+
+    function switchTab(tab) {
+      document.getElementById('tab-students').classList.toggle('active', tab === 'students');
+      document.getElementById('tab-courses').classList.toggle('active', tab === 'courses');
+      document.getElementById('panel-students').style.display = tab === 'students' ? 'block' : 'none';
+      document.getElementById('panel-courses').style.display = tab === 'courses' ? 'block' : 'none';
+    }
+
+    async function loadStudents() {
+      try {
+        const q = document.getElementById('student-search').value.trim();
+        const res = await RollCall.api('/api/students?q=' + encodeURIComponent(q));
+        const tbody = document.getElementById('students-tbody');
+        tbody.innerHTML = (res.students || []).map(s => {
+          const pctCls = s.percentage >= 75 ? 'status-good' : 'status-low';
+          return `
+            <tr>
+              <td style="font-weight:600;">${RollCall.escapeHtml(s.rollNo)}</td>
+              <td>${RollCall.escapeHtml(s.name)}</td>
+              <td style="color:var(--ink-muted);">${RollCall.escapeHtml(s.email || '—')}</td>
+              <td>${RollCall.escapeHtml(s.department)}</td>
+              <td>Sem ${s.semester}-${RollCall.escapeHtml(s.section)}</td>
+              <td><span class="status-pill ${pctCls}">${s.percentage}%</span></td>
+              <td style="text-align:right;">
+                <button type="button" class="btn btn-danger btn-sm" onclick="removeStudent('${RollCall.escapeHtml(s.rollNo)}')">Remove</button>
+              </td>
+            </tr>
+          `;
+        }).join('') || `<tr><td colspan="7" class="empty-state">No students found.</td></tr>`;
+      } catch (err) {
+        RollCall.toast(err.message);
+      }
+    }
+
+    async function loadCourses() {
+      try {
+        const res = await RollCall.api('/api/courses');
+        const tbody = document.getElementById('courses-tbody');
+        tbody.innerHTML = (res.courses || []).map(c => `
+          <tr>
+            <td style="font-weight:600;">${RollCall.escapeHtml(c.code)}</td>
+            <td>${RollCall.escapeHtml(c.name)}</td>
+            <td>${RollCall.escapeHtml(c.department)}</td>
+            <td>Sem ${c.semester}</td>
+            <td>${RollCall.escapeHtml(c.facultyName)}</td>
+            <td>${c.totalSessions}</td>
+            <td style="text-align:right;">
+              <button type="button" class="btn btn-danger btn-sm" onclick="removeCourse('${RollCall.escapeHtml(c.code)}')">Remove</button>
+            </td>
+          </tr>
+        `).join('') || `<tr><td colspan="7" class="empty-state">No courses found.</td></tr>`;
+      } catch (err) {
+        RollCall.toast(err.message);
+      }
+    }
+
+    document.getElementById('add-student-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await RollCall.api('/api/students', {
+          method: 'POST',
+          body: JSON.stringify({
+            rollNo: document.getElementById('s-roll').value,
+            name: document.getElementById('s-name').value,
+            email: document.getElementById('s-email').value,
+            department: document.getElementById('s-dept').value,
+            semester: Number(document.getElementById('s-sem').value),
+            section: document.getElementById('s-sec').value
+          })
+        });
+        e.target.reset();
+        document.getElementById('s-dept').value = 'CSE';
+        document.getElementById('s-sem').value = '3';
+        document.getElementById('s-sec').value = 'A';
+        RollCall.toast('Student enrolled');
+        loadStudents();
+      } catch (err) {
+        RollCall.toast(err.message);
+      }
+    });
+
+    document.getElementById('add-course-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await RollCall.api('/api/courses', {
+          method: 'POST',
+          body: JSON.stringify({
+            code: document.getElementById('c-code').value,
+            name: document.getElementById('c-name').value,
+            department: document.getElementById('c-dept').value,
+            semester: Number(document.getElementById('c-sem').value),
+            facultyName: document.getElementById('c-faculty').value
+          })
+        });
+        e.target.reset();
+        document.getElementById('c-dept').value = 'CSE';
+        document.getElementById('c-sem').value = '3';
+        RollCall.toast('Course added');
+        loadCourses();
+      } catch (err) {
+        RollCall.toast(err.message);
+      }
+    });
+
+    async function removeStudent(rollNo) {
+      try {
+        await RollCall.api('/api/students?rollNo=' + encodeURIComponent(rollNo), { method: 'DELETE' });
+        RollCall.toast('Removed ' + rollNo);
+        loadStudents();
+      } catch (err) {
+        RollCall.toast(err.message);
+      }
+    }
+
+    async function removeCourse(code) {
+      try {
+        await RollCall.api('/api/courses?code=' + encodeURIComponent(code), { method: 'DELETE' });
+        RollCall.toast('Removed ' + code);
+        loadCourses();
+      } catch (err) {
+        RollCall.toast(err.message);
+      }
+    }
+
+    document.getElementById('student-search').addEventListener('input', loadStudents);
+  </script>
+</body>
+</html>

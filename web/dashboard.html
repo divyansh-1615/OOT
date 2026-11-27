@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard — RollCall</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside id="app-sidebar" class="sidebar"></aside>
+    <div class="main-area">
+      <header id="app-topbar" class="topbar"></header>
+      <main class="page-content">
+        <div class="page-header">
+          <div>
+            <h1>Attendance Overview</h1>
+            <p>Institutional summary across active courses and enrolled students.</p>
+          </div>
+          <div style="display:flex;gap:10px;">
+            <a href="/reports.html" class="btn btn-secondary">View Reports</a>
+            <a href="/attendance.html" class="btn btn-primary">Mark Today's Register</a>
+          </div>
+        </div>
+
+        <section class="metrics-grid">
+          <div class="metric-box">
+            <div class="metric-label">Overall Attendance</div>
+            <div class="metric-value" id="m-rate">—</div>
+            <div class="metric-sub" id="m-records">Loading records...</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Enrolled Students</div>
+            <div class="metric-value" id="m-students">—</div>
+            <div class="metric-sub" id="m-depts">—</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Active Courses</div>
+            <div class="metric-value" id="m-courses">—</div>
+            <div class="metric-sub">Semester III Curriculum</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Below 75% Threshold</div>
+            <div class="metric-value" id="m-defaulters">—</div>
+            <div class="metric-sub">Requires faculty follow-up</div>
+          </div>
+        </section>
+
+        <div class="grid-2">
+          <section class="panel">
+            <div class="panel-head">
+              <h2>Course Attendance Breakdown</h2>
+              <a href="/reports.html" style="font-size:13px;color:var(--primary);font-weight:500;">Full analytics</a>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Course</th>
+                    <th>Faculty</th>
+                    <th>Sessions</th>
+                    <th style="width:160px;">Rate</th>
+                  </tr>
+                </thead>
+                <tbody id="course-breakdown-body"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h2>Recent Activity</h2>
+              <a href="/system.html" style="font-size:13px;color:var(--primary);font-weight:500;">System logs</a>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Event</th>
+                    <th>Time</th>
+                  </tr>
+                </thead>
+                <tbody id="activity-body"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+  <script>
+    const user = RollCall.requireAuth('dashboard', 'Dashboard');
+    if (user) {
+      loadDashboard();
+    }
+
+    async function loadDashboard() {
+      try {
+        const data = await RollCall.api('/api/dashboard');
+        document.getElementById('m-rate').textContent = data.overallAttendanceRate + '%';
+        document.getElementById('m-records').textContent = `${data.totalRecords} total entries recorded`;
+        document.getElementById('m-students').textContent = data.totalStudents;
+        document.getElementById('m-depts').textContent = `Across ${data.departmentsCount} departments`;
+        document.getElementById('m-courses').textContent = data.totalCourses;
+        document.getElementById('m-defaulters').textContent = data.defaulterCount;
+
+        const cBody = document.getElementById('course-breakdown-body');
+        cBody.innerHTML = (data.courseBreakdown || []).map(c => {
+          const cls = c.percentage >= 75 ? 'teal' : 'danger';
+          return `
+            <tr>
+              <td>
+                <div style="font-weight:600;">${RollCall.escapeHtml(c.code)}</div>
+                <div style="font-size:12px;color:var(--ink-muted);">${RollCall.escapeHtml(c.name)}</div>
+              </td>
+              <td>${RollCall.escapeHtml(c.faculty)}</td>
+              <td>${c.sessions}</td>
+              <td>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <div class="bar-track"><div class="bar-fill ${cls}" style="width:${c.percentage}%"></div></div>
+                  <span style="font-weight:600;min-width:44px;text-align:right;">${c.percentage}%</span>
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('') || `<tr><td colspan="4" class="empty-state">No courses configured.</td></tr>`;
+
+        const aBody = document.getElementById('activity-body');
+        aBody.innerHTML = (data.recentActivity || []).map(a => `
+          <tr>
+            <td>
+              <div style="font-weight:500;">${RollCall.escapeHtml(a.details)}</div>
+              <div style="font-size:12px;color:var(--ink-muted);">${RollCall.escapeHtml(a.actor)} &middot; ${RollCall.escapeHtml(a.action)}</div>
+            </td>
+            <td style="font-size:12px;color:var(--ink-muted);white-space:nowrap;">${RollCall.escapeHtml(a.timestamp.split(' ')[1] || a.timestamp)}</td>
+          </tr>
+        `).join('') || `<tr><td colspan="2" class="empty-state">No recent activity.</td></tr>`;
+      } catch (err) {
+        RollCall.toast(err.message);
+      }
+    }
+  </script>
+</body>
+</html>

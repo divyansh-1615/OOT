@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mark Attendance — RollCall</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside id="app-sidebar" class="sidebar"></aside>
+    <div class="main-area">
+      <header id="app-topbar" class="topbar"></header>
+      <main class="page-content">
+        <div class="page-header">
+          <div>
+            <h1>Class Attendance Register</h1>
+            <p>Select a course and session date to record or update student attendance.</p>
+          </div>
+          <div style="display:flex;gap:10px;">
+            <button type="button" class="btn btn-secondary" onclick="markAll('PRESENT')">Mark All Present</button>
+            <button type="button" id="save-register-btn" class="btn btn-primary" onclick="saveRegister()">Save Register</button>
+          </div>
+        </div>
+
+        <section class="panel">
+          <div class="panel-body">
+            <div class="form-row">
+              <div class="field" style="margin:0;">
+                <label for="course-select">Course</label>
+                <select id="course-select" class="select"></select>
+              </div>
+              <div class="field" style="margin:0;">
+                <label for="session-date">Session Date</label>
+                <input id="session-date" type="date" class="input">
+              </div>
+              <div class="field" style="margin:0;">
+                <label for="roster-search">Search Student</label>
+                <input id="roster-search" type="text" class="input" placeholder="Roll no or name...">
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Student Roster</h2>
+            <span id="roster-count" style="font-size:13px;color:var(--ink-muted);">0 students</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Roll No</th>
+                  <th>Student Name</th>
+                  <th>Department</th>
+                  <th>Current %</th>
+                  <th>Session Status</th>
+                </tr>
+              </thead>
+              <tbody id="roster-body"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+  <script>
+    const user = RollCall.requireAuth('attendance', 'Mark Attendance');
+    let students = [];
+    let statusMap = {};
+
+    if (user) {
+      document.getElementById('session-date').value = new Date().toISOString().slice(0, 10);
+      initRegister();
+    }
+
+    async function initRegister() {
+      try {
+        const [coursesRes, studentsRes] = await Promise.all([
+          RollCall.api('/api/courses'),
+          RollCall.api('/api/students')
+        ]);
+        const select = document.getElementById('course-select');
+        select.innerHTML = (coursesRes.courses || []).map(c =>
+          `<option value="${RollCall.escapeHtml(c.code)}">${RollCall.escapeHtml(c.code)} — ${RollCall.escapeHtml(c.name)}</option>`
+        ).join('');
+
+        students = studentsRes.students || [];
+        await loadExistingSession();
+      } catch (err) {
+        RollCall.toast(err.message);
+      }
+    }
+
+    async function loadExistingSession() {
+      const course = document.getElementById('course-select').value;
+      const date = document.getElementById('session-date').value;
+      statusMap = {};
+      students.forEach(s => { statusMap[s.rollNo] = 'PRESENT'; });
+
+      if (course && date) {
+        try {
+          const res = await RollCall.api(`/api/attendance?course=${encodeURIComponent(course)}&date=${encodeURIComponent(date)}`);
+          (res.records || []).forEach(r => {
+            statusMap[r.rollNo] = r.status;
+          });
+        } catch {}
+      }
+      renderRoster();
+    }
+
+    function renderRoster() {
+      const q = document.getElementById('roster-search').value.trim().toLowerCase();
+      const filtered = students.filter(s =>
+        !q || s.rollNo.toLowerCase().includes(q) || s.name.toLowerCase().includes(q)
+      );
+      document.getElementById('roster-count').textContent = `${filtered.length} students`;
+
+      const tbody = document.getElementById('roster-body');
+      tbody.innerHTML = filtered.map(s => {
+        const current = statusMap[s.rollNo] || 'PRESENT';
+        const pctClass = s.percentage >= 75 ? 'status-good' : 'status-low';
+        return `
+          <tr>
+            <td style="font-weight:600;">${RollCall.escapeHtml(s.rollNo)}</td>
+            <td>${RollCall.escapeHtml(s.name)}</td>
+            <td>${RollCall.escapeHtml(s.department)} &middot; Sem ${s.semester}-${RollCall.escapeHtml(s.section)}</td>
+            <td><span class="status-pill ${pctClass}">${s.percentage}%</span></td>
+            <td>
+              <div class="seg-group" role="group" aria-label="Attendance status for ${RollCall.escapeHtml(s.name)}">
+                ${['PRESENT', 'LATE', 'ABSENT', 'EXCUSED'].map(st => `
+                  <button type="button"
+                    class="seg-btn ${current === st ? 'active-' + st.toLowerCase() : ''}"
+                    onclick="setStudentStatus('${RollCall.escapeHtml(s.rollNo)}', '${st}')">
+                    ${st.charAt(0) + st.slice(1).toLowerCase()}
+                  </button>
+                `).join('')}
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('') || `<tr><td colspan="5" class="empty-state">No matching students found.</td></tr>`;
+    }
+
+    function setStudentStatus(rollNo, status) {
+      statusMap[rollNo] = status;
+      renderRoster();
+    }
+
+    function markAll(status) {
+      students.forEach(s => { statusMap[s.rollNo] = status; });
+      renderRoster();
+      RollCall.toast(`Marked all students as ${status.toLowerCase()}`);
+    }
+
+    async function saveRegister() {
+      const courseCode = document.getElementById('course-select').value;
+      const date = document.getElementById('session-date').value;
+      const btn = document.getElementById('save-register-btn');
+      if (!courseCode || !date) {
+        RollCall.toast('Please select a course and date.');
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = 'Saving...';
+      try {
+        const entries = students.map(s => ({ rollNo: s.rollNo, status: statusMap[s.rollNo] || 'PRESENT' }));
+        const res = await RollCall.api('/api/attendance/bulk', {
+          method: 'POST',
+          body: JSON.stringify({ courseCode, date, entries })
+        });
+        RollCall.toast(`Saved ${res.updated} records for ${courseCode}`);
+        const updatedStudents = await RollCall.api('/api/students');
+        students = updatedStudents.students || [];
+        renderRoster();
+      } catch (err) {
+        RollCall.toast(err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Save Register';
+      }
+    }
+
+    document.getElementById('course-select').addEventListener('change', loadExistingSession);
+    document.getElementById('session-date').addEventListener('change', loadExistingSession);
+    document.getElementById('roster-search').addEventListener('input', renderRoster);
+  </script>
+</body>
+</html>

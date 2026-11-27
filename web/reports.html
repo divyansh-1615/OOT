@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reports &amp; Analytics — RollCall</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside id="app-sidebar" class="sidebar"></aside>
+    <div class="main-area">
+      <header id="app-topbar" class="topbar"></header>
+      <main class="page-content">
+        <div class="page-header">
+          <div>
+            <h1>Reports &amp; Analytics</h1>
+            <p>Threshold compliance, individual student ledgers, and CSV exports.</p>
+          </div>
+          <div style="display:flex;gap:10px;">
+            <button type="button" class="btn btn-secondary" onclick="window.print()">Print Summary</button>
+            <button type="button" class="btn btn-primary" onclick="downloadCsv()">Export CSV</button>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <section class="panel">
+            <div class="panel-head">
+              <h2>Students Below 75% Attendance</h2>
+              <span id="defaulter-badge" class="status-pill status-low">0 flagged</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Roll No</th>
+                    <th>Student</th>
+                    <th>Attended</th>
+                    <th>Rate</th>
+                  </tr>
+                </thead>
+                <tbody id="defaulters-tbody"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h2>Session Matrix by Course</h2>
+              <span style="font-size:12px;color:var(--ink-muted);">Present count per session</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Course</th>
+                    <th>Session Counts</th>
+                  </tr>
+                </thead>
+                <tbody id="matrix-tbody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Student Attendance Ledger</h2>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <select id="ledger-student" class="select" style="min-width:240px;height:34px;"></select>
+            </div>
+          </div>
+          <div class="panel-body" id="ledger-summary" style="border-bottom:1px solid var(--border);display:flex;gap:24px;flex-wrap:wrap;"></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Course</th>
+                  <th>Status</th>
+                  <th>Recorded By</th>
+                </tr>
+              </thead>
+              <tbody id="ledger-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+  <script>
+    const user = RollCall.requireAuth('reports', 'Reports & Analytics');
+    if (user) {
+      loadReports();
+    }
+
+    async function loadReports() {
+      try {
+        const [defRes, matRes, stuRes] = await Promise.all([
+          RollCall.api('/api/reports/defaulters?threshold=75'),
+          RollCall.api('/api/reports/matrix'),
+          RollCall.api('/api/students')
+        ]);
+
+        const defaulters = defRes.defaulters || [];
+        document.getElementById('defaulter-badge').textContent = `${defaulters.length} flagged`;
+        document.getElementById('defaulters-tbody').innerHTML = defaulters.map(d => `
+          <tr>
+            <td style="font-weight:600;">${RollCall.escapeHtml(d.rollNo)}</td>
+            <td>
+              <div>${RollCall.escapeHtml(d.name)}</div>
+              <div style="font-size:12px;color:var(--ink-muted);">${RollCall.escapeHtml(d.department)} &middot; Sem ${d.semester}-${RollCall.escapeHtml(d.section)}</div>
+            </td>
+            <td>${d.presentSessions} / ${d.totalSessions}</td>
+            <td><span class="status-pill status-low">${d.percentage}%</span></td>
+          </tr>
+        `).join('') || `<tr><td colspan="4" class="empty-state">All students meet the 75% requirement.</td></tr>`;
+
+        const matrix = matRes.jaggedMatrix || [];
+        document.getElementById('matrix-tbody').innerHTML = matrix.map(row => `
+          <tr>
+            <td style="font-weight:600;">${RollCall.escapeHtml(row.courseCode)}</td>
+            <td>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                ${(row.sessionPresentCounts || []).map((cnt, idx) =>
+                  `<span class="status-pill status-neutral">S${idx + 1}: ${cnt}</span>`
+                ).join('') || '—'}
+              </div>
+            </td>
+          </tr>
+        `).join('');
+
+        const students = stuRes.students || [];
+        const select = document.getElementById('ledger-student');
+        select.innerHTML = students.map(s =>
+          `<option value="${RollCall.escapeHtml(s.rollNo)}">${RollCall.escapeHtml(s.rollNo)} — ${RollCall.escapeHtml(s.name)}</option>`
+        ).join('');
+
+        if (students.length > 0) {
+          await loadStudentLedger(students[0].rollNo);
+        }
+      } catch (err) {
+        RollCall.toast(err.message);
+      }
+    }
+
+    async function loadStudentLedger(rollNo) {
+      try {
+        const res = await RollCall.api('/api/reports/student?rollNo=' + encodeURIComponent(rollNo));
+        document.getElementById('ledger-summary').innerHTML = `
+          <div><span style="color:var(--ink-muted);font-size:12px;display:block;">Roll Number</span><strong>${RollCall.escapeHtml(res.rollNo)}</strong></div>
+          <div><span style="color:var(--ink-muted);font-size:12px;display:block;">Present Sessions</span><strong>${res.presentSessions} / ${res.totalSessions}</strong></div>
+          <div><span style="color:var(--ink-muted);font-size:12px;display:block;">Attendance Rate</span><strong>${res.percentage}%</strong></div>
+          <div><span style="color:var(--ink-muted);font-size:12px;display:block;">Standing</span><span class="status-pill ${res.percentage >= 75 ? 'status-good' : 'status-low'}">${res.percentage >= 75 ? 'Eligible' : 'Low Attendance'}</span></div>
+        `;
+
+        document.getElementById('ledger-tbody').innerHTML = (res.history || []).map(h => {
+          const isPres = h.status === 'PRESENT' || h.status === 'LATE' || h.status === 'EXCUSED';
+          return `
+            <tr>
+              <td>${RollCall.escapeHtml(h.date)}</td>
+              <td style="font-weight:600;">${RollCall.escapeHtml(h.courseCode)}</td>
+              <td><span class="status-pill ${isPres ? 'status-good' : 'status-low'}">${RollCall.escapeHtml(h.status)}</span></td>
+              <td style="color:var(--ink-muted);">${RollCall.escapeHtml(h.markedBy)}</td>
+            </tr>
+          `;
+        }).join('') || `<tr><td colspan="4" class="empty-state">No records for this student.</td></tr>`;
+      } catch (err) {
+        RollCall.toast(err.message);
+      }
+    }
+
+    function downloadCsv() {
+      const token = RollCall.getToken();
+      window.location.href = '/api/reports/export?token=' + encodeURIComponent(token);
+    }
+
+    document.getElementById('ledger-student').addEventListener('change', (e) => {
+      loadStudentLedger(e.target.value);
+    });
+  </script>
+</body>
+</html>
